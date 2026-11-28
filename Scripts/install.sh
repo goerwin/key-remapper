@@ -18,11 +18,11 @@ if [[ "${1:-}" != --no-build ]]; then
     -configuration Release
     -destination 'platform=macOS'
     -derivedDataPath "$build"
-    -allowProvisioningUpdates
   )
-  if [[ -n "${CODE_SIGN_IDENTITY:-}" ]]; then
-    buildCommand+=(CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=$CODE_SIGN_IDENTITY")
-  fi
+  # Without a chosen certificate, the build is ad-hoc and the installer signs it with
+  # the local certificate (see dotfiles' lib/signing.zsh)
+  buildCommand+=(CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=${CODE_SIGN_IDENTITY:--}")
+  [[ -n "${CODE_SIGN_IDENTITY:-}" ]] || buildCommand+=(DEVELOPMENT_TEAM=)
   "${buildCommand[@]}" build
 fi
 
@@ -30,4 +30,5 @@ source "${DOTFILES_DIR:-$HOME/Projects/dotfiles}/lib/install-mac.zsh"
 MAC_APP_NAME="KeyRemapper"
 MAC_SOURCE_APP="$sourceApp"
 MAC_QUIT_PATTERNS='(^|/)KeyRemapperDaemon$'
+[[ -z "${CODE_SIGN_IDENTITY:-}" ]] || MAC_KEEP_SIGNATURE=1
 mac_install_app

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -41,7 +42,8 @@ class ServiceDelegateXPC: NSObject, NSXPCListenerDelegate {
     return true
   }
 
-  // The app must be signed by the same team as this daemon
+  // The app must be signed with the same certificate as this daemon, Apple-issued or
+  // self-signed. Ad-hoc signatures have no certificate, so they're always rejected
   static let clientRequirement: String? = {
     var code: SecCode?
     var staticCode: SecStaticCode?
@@ -53,11 +55,14 @@ class ServiceDelegateXPC: NSObject, NSXPCListenerDelegate {
       SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
       SecCodeCopySigningInformation(
         staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-      let teamId = (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
+      let certificates = (info as? [String: Any])?[kSecCodeInfoCertificates as String]
+        as? [SecCertificate],
+      let leaf = certificates.first
     else { return nil }
 
-    return
-      "anchor apple generic and identifier \"\(clientId)\" and certificate leaf[subject.OU] = \"\(teamId)\""
+    let leafHash = Insecure.SHA1.hash(data: SecCertificateCopyData(leaf) as Data)
+      .map { String(format: "%02x", $0) }.joined()
+    return "identifier \"\(clientId)\" and certificate leaf = H\"\(leafHash)\""
   }()
 
   static func isClientValid(pid: pid_t, requirement: String) -> Bool {
