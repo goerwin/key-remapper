@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-build="$root/build/dev-app"
+build="$root/.build/dev-app"
 app="$build/Build/Products/Debug/KeyRemapper.app"
 
 pkill -x KeyRemapper || true

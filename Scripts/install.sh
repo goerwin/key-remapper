@@ -7,7 +7,7 @@ if [[ $# -gt 1 || ( "${1:-}" != "" && "${1:-}" != --no-build ) ]]; then
 fi
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-build="$root/build/install"
+build="$root/.build/install"
 sourceApp="$build/Build/Products/Release/KeyRemapper.app"
 
 if [[ "${1:-}" != --no-build ]]; then

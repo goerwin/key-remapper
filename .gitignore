@@ -6,3 +6,4 @@ build/
 dist/
 DerivedData/
 xcuserdata/
+.build/
