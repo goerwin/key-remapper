@@ -7,8 +7,13 @@ APP_ICONSET := KeyRemapper/Assets.xcassets/AppIcon.appiconset
 MENUBAR_IMAGESET := KeyRemapper/Assets.xcassets/MenuBarIcon.imageset
 
 FRAMEWORKS := -framework AppKit -framework IOKit -framework ApplicationServices
+VERSION ?= 0.0.0
+# Empty builds ad-hoc, without the team
+CODE_SIGNING_IDENTITY ?=
+DOTFILES_DIR ?= $(HOME)/Projects/dotfiles
+RELEASE_BUILD := .build/release
 
-.PHONY: test test-runtime test-app test-config build install dev-app dev-build dev icon release-patch release-minor release-major
+.PHONY: test test-runtime test-app test-config build install dev-app dev-build dev icon release release-patch release-minor release-major
 
 test:
 	g++ -o Tests/output -std=c++17 Tests/index.cpp && ./Tests/output
@@ -42,5 +47,13 @@ icon:
 	for size in 16 32 64 128 256 512 1024; do rsvg-convert -w $$size -h $$size $(ICON_SVG) -o $(APP_ICONSET)/$$size.png; done
 	cp $(MENUBAR_ICON_SVG) $(MENUBAR_IMAGESET)/icon.svg
 
+# Universal, signed with CODE_SIGNING_IDENTITY, packaged as dist/KeyRemapper-$(VERSION).dmg
+release:
+	xcodebuild -quiet -project KeyRemapper.xcodeproj -scheme KeyRemapper -configuration Release \
+		-destination 'generic/platform=macOS' -derivedDataPath $(RELEASE_BUILD) \
+		ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO MARKETING_VERSION="$(VERSION)" CODE_SIGN_STYLE=Manual \
+		CODE_SIGN_IDENTITY="$(or $(CODE_SIGNING_IDENTITY),-)" $(if $(CODE_SIGNING_IDENTITY),,DEVELOPMENT_TEAM=) build
+	"$(DOTFILES_DIR)/lib/mac-release/dmg.zsh" $(RELEASE_BUILD)/Build/Products/Release/KeyRemapper.app dist
+
 release-patch release-minor release-major:
-	Scripts/release.sh $(@:release-%=%)
+	"$(DOTFILES_DIR)/lib/mac-release/tag.zsh" $(@:release-%=%)

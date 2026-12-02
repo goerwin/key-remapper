@@ -200,19 +200,9 @@ More dev notes in [NOTES.md](NOTES.md).
 
 ## Release
 
-Push to `main`, then run `make release-patch`, `make release-minor` or `make release-major`. It previews the new version and its commits and, after confirmation, pushes an annotated tag. The [release workflow](.github/workflows/release.yml) builds the app and publishes its DMG, using the commits as release notes, and the `appcast.xml` that the installed apps check for updates ([Sparkle](https://sparkle-project.org)).
+From a clean `main` that's pushed, run `make release-patch`, `make release-minor` or `make release-major`. It previews the release notes and, after you confirm, pushes the version tag. GitHub Actions then publishes `KeyRemapper-<version>.dmg`, its `SHA256SUMS` and the signed `appcast.xml` that Sparkle checks for updates.
 
-The workflow can also be run manually (_Actions > Run workflow_) to build without releasing.
-
-The Mac build is signed with these repository secrets:
-
-- `MAC_BUILD_CERTIFICATE_BASE64`: the Apple Development certificate (`.p12`) in base64 (`base64 -i certificate.p12`)
-- `MAC_BUILD_CERTIFICATE_BASE64_PASSWORD`: its password
-- `MAC_APP_CERTIFICATE`: its name, eg. `Apple Development: me@email.com (XXXXXXXXXX)`
-
-And the updates with:
-
-- `SPARKLE_PRIVATE_KEY`: the private EdDSA key whose public key is `SUPublicEDKey` in `KeyRemapper/Info.plist`. Sparkle's `generate_keys` keeps it in the login keychain (account `keyremapper`), `generate_keys --account keyremapper -x key.txt` exports it
+The release runs the shared [Mac release workflow](https://github.com/goerwin/dotfiles#mac-releases), which lists the repository secrets it needs.
 
 ## Troubleshooting
 
