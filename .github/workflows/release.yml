@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   release:
-    uses: goerwin/dotfiles/.github/workflows/mac-release.yml@main
+    uses: goerwin/dotfiles/.github/workflows/shared-mac-release.yml@main
     with:
       app-name: KeyRemapper
       tag: ${{ inputs.tag || (github.event_name == 'push' && github.ref_name) || '' }}
