@@ -195,7 +195,7 @@ make icons                           # regenerates the app and menu bar icons fr
 - `make dev` needs no app, helper or signing. Quit KeyRemapper first and grant _Input Monitoring_ and _Accessibility_ to the terminal app. Stop it with Ctrl+C
 - Xcode: open `KeyRemapper.xcodeproj` and sign both targets (KeyRemapper, Daemon) with your Apple Development certificate. The daemon only accepts apps signed with the same certificate
 - The app only restarts the daemon when its version changes, so after changing the daemon bump the version
-- Icons: `images/icon.svg` and `images/menubar-icon.svg` are the sources, edit them and run `make icons` (needs `brew install librsvg`). Don't edit the files in `Assets.xcassets` directly
+- Icons: `images/icon.svg` and `images/menubar-icon.svg` are the sources, edit them and run `make icons`. Don't edit the files in `Assets.xcassets` directly
 
 More dev notes in [NOTES.md](NOTES.md).
 

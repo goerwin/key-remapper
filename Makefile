@@ -44,9 +44,8 @@ dev-build:
 dev: dev-build
 	sudo build/keyremapper-dev "$(CONFIG)" $(SYMBOLS) --profile $(PROFILE) $(if $(LOG),--log)
 
-# Requires rsvg-convert (brew install librsvg): dotfiles' icon script can't draw the shadow
 icons:
-	for size in 16 32 64 128 256 512 1024; do rsvg-convert -w $$size -h $$size $(ICON_SVG) -o $(APP_ICONSET)/$$size.png; done
+	swift "$(DOTFILES_DIR)/lib/make-icons.swift" $(ICON_SVG) --mac $(APP_ICONSET)
 	cp $(MENUBAR_ICON_SVG) $(MENUBAR_IMAGESET)/icon.svg
 
 # Universal, signed with CODE_SIGNING_IDENTITY, packaged as dist/KeyRemapper-$(VERSION).dmg
