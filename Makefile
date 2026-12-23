@@ -13,10 +13,12 @@ CODE_SIGNING_IDENTITY ?=
 DOTFILES_DIR ?= $(HOME)/Projects/dotfiles
 RELEASE_BUILD := .build/release
 
-.PHONY: test test-runtime test-app test-config build install dev-app dev-build dev icon release release-patch release-minor release-major
+.PHONY: ci test test-runtime test-app test-config build install dev-app dev-build dev icons release release-patch release-minor release-major
 
 test:
 	g++ -o Tests/output -std=c++17 Tests/index.cpp && ./Tests/output
+
+ci: test test-runtime build dev-build
 
 test-runtime:
 	mkdir -p build && clang++ -std=c++17 -fobjc-arc -o build/runtime-tests Tests/runtime.mm $(FRAMEWORKS) && build/runtime-tests Tests/runtime.json $(SYMBOLS)
@@ -42,8 +44,8 @@ dev-build:
 dev: dev-build
 	sudo build/keyremapper-dev "$(CONFIG)" $(SYMBOLS) --profile $(PROFILE) $(if $(LOG),--log)
 
-# Requires rsvg-convert (brew install librsvg)
-icon:
+# Requires rsvg-convert (brew install librsvg): dotfiles' icon script can't draw the shadow
+icons:
 	for size in 16 32 64 128 256 512 1024; do rsvg-convert -w $$size -h $$size $(ICON_SVG) -o $(APP_ICONSET)/$$size.png; done
 	cp $(MENUBAR_ICON_SVG) $(MENUBAR_IMAGESET)/icon.svg
 

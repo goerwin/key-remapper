@@ -1,35 +1,19 @@
-# Builds and publishes a release with the shared Mac release workflow in dotfiles.
-# make release-patch|minor|major pushes the tag. Run it from the Actions tab to
-# build a tag (and publish it again if checked), or without a tag to check that
-# the current branch builds.
 name: Release
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Tag to build, such as v1.2.0. Empty builds this branch without publishing.
-        required: false
-        type: string
-      publish:
-        description: Publish the GitHub release
-        type: boolean
-        default: false
-
-concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: write
 
 jobs:
-  release:
+  shared:
+    secrets: inherit
     uses: goerwin/dotfiles/.github/workflows/shared-mac-release.yml@main
     with:
+      runner: macos-latest
       app-name: KeyRemapper
-      tag: ${{ inputs.tag || (github.event_name == 'push' && github.ref_name) || '' }}
-      publish: ${{ github.event_name == 'push' || inputs.publish }}
-      checks: make test test-runtime
-    secrets: inherit
+      checks: make ci
+      build: make release

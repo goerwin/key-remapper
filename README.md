@@ -179,11 +179,12 @@ make test                            # engine tests (Tests/)
 make test-runtime                    # Mac runtime tests: key events in, posted events out (Tests/runtime.mm)
 make test-app                        # builds, installs and drives the signed app's menu (Tests/app.sh)
 make test-config [CONFIG=...]        # tests of each profile (default ~/KeyRemapperMac/config.json)
+make ci                              # tests and builds, as CI does
 make build                           # unsigned Debug build of the Mac app
 make install                         # builds, installs in /Applications, and launches the signed Release app
 make dev-app                         # quits the app, builds and runs a local signed Debug app
 make dev [CONFIG=... PROFILE=1 LOG=1] # run the remapper from the terminal
-make icon                            # regenerates the app and menu bar icons from images/*.svg
+make icons                           # regenerates the app and menu bar icons from images/*.svg
 ```
 
 - Use `$HOME` instead of `~` in `CONFIG`, zsh doesn't expand it there
@@ -194,7 +195,7 @@ make icon                            # regenerates the app and menu bar icons fr
 - `make dev` needs no app, helper or signing. Quit KeyRemapper first and grant _Input Monitoring_ and _Accessibility_ to the terminal app. Stop it with Ctrl+C
 - Xcode: open `KeyRemapper.xcodeproj` and sign both targets (KeyRemapper, Daemon) with your Apple Development certificate. The daemon only accepts apps signed with the same certificate
 - The app only restarts the daemon when its version changes, so after changing the daemon bump the version
-- Icons: `images/icon.svg` and `images/menubar-icon.svg` are the sources, edit them and run `make icon` (needs `brew install librsvg`). Don't edit the files in `Assets.xcassets` directly
+- Icons: `images/icon.svg` and `images/menubar-icon.svg` are the sources, edit them and run `make icons` (needs `brew install librsvg`). Don't edit the files in `Assets.xcassets` directly
 
 More dev notes in [NOTES.md](NOTES.md).
 
