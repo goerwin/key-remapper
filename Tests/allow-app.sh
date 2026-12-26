@@ -25,7 +25,7 @@ done
 sudo killall tccd || true
 
 # Turning on the service would ask for the password
-sudo security authorizationdb write com.apple.servicemanagement.daemons.modify allow
+sudo security authorizationdb write com.apple.backgroundtaskmanagement.manage-daemons allow
 
 open /Applications/KeyRemapper.app --args -configFolder "$root/Tests/app"
 
