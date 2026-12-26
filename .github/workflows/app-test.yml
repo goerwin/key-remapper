@@ -11,13 +11,12 @@ jobs:
   app-test:
     runs-on: macos-latest
     timeout-minutes: 25
-    env:
-      SCREENSHOTS: ${{ runner.temp }}/app-test
     steps:
       - uses: actions/checkout@v7
       # The install scripts. They sign with a certificate made on the spot, so no secrets are needed.
       - run: |
-          mkdir -p "$SCREENSHOTS"
+          mkdir -p "$RUNNER_TEMP/app-test"
+          echo "SCREENSHOTS=$RUNNER_TEMP/app-test" >> "$GITHUB_ENV"
           echo "DOTFILES_DIR=$RUNNER_TEMP/dotfiles" >> "$GITHUB_ENV"
           git clone --quiet --depth 1 https://github.com/goerwin/dotfiles "$RUNNER_TEMP/dotfiles"
       # Their own time limits, below the job's: a stuck run still saves its logs.
