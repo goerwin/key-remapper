@@ -35,15 +35,23 @@ jobs:
           sudo sfltool dumpbtm > "$SCREENSHOTS/background-items.txt" 2>&1 || true
           log show --last 10m --predicate 'process == "tccd" OR process == "smd" OR process == "backgroundtaskmanagementd" OR process BEGINSWITH "KeyRemapper" OR process == "authd"' > "$SCREENSHOTS/system.txt" 2>&1 || true
           osascript > "$SCREENSHOTS/settings.txt" 2>&1 <<'EOF' || true
-          set output to ""
-          tell application "System Events"
-            repeat with element in (entire contents of window 1 of process "System Settings")
-              try
-                set output to output & (role of element) & " | " & (name of element as text) & " | " & (value of element as text) & " | " & (description of element as text) & " | " & (item 2 of (get position of element)) & linefeed
-              end try
-            end repeat
-          end tell
-          output
+          on listControls(parent, indent)
+            set output to ""
+            tell application "System Events"
+              repeat with element in (get UI elements of parent)
+                try
+                  set {elementRole, elementName, elementValue, elementPosition} to {role, name, value, position} of element
+                  set output to output & indent & elementRole & " | " & elementName & " | " & elementValue & " | " & (item 2 of elementPosition) & linefeed
+                on error message
+                  set output to output & indent & message & linefeed
+                end try
+                set output to output & my listControls(element, indent & "  ")
+              end repeat
+            end tell
+            return output
+          end listControls
+          tell application "System Events" to set settingsWindow to window 1 of process "System Settings"
+          listControls(settingsWindow, "")
           EOF
           cp ~/Library/Logs/DiagnosticReports/KeyRemapper* "$SCREENSHOTS/" 2>/dev/null || true
       - if: failure()

@@ -47,7 +47,8 @@ on findSwitch()
   set nameY to missing value
   set switches to {}
   tell application "System Events"
-    repeat with element in (entire contents of window 1 of process "System Settings")
+    set elements to entire contents of window 1 of process "System Settings"
+    repeat with element in elements
       try
         set elementRole to role of element
         if elementRole is "AXStaticText" and nameY is missing value then
