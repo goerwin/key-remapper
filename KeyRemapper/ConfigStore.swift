@@ -12,8 +12,11 @@ final class ConfigStore {
     let activeProfileIdx: Int?
   }
 
-  let folderPath = FileManager.default.homeDirectoryForCurrentUser
-    .appendingPathComponent("keyRemapperMac").path
+  // The tests open the app with -configFolder to not touch the real one
+  let folderPath =
+    UserDefaults.standard.string(forKey: "configFolder")
+    ?? FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("keyRemapperMac").path
   var configPath: String { "\(folderPath)/config.json" }
 
   var onChange: (() -> Void)?

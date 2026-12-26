@@ -3,15 +3,19 @@ set -euo pipefail
 
 #
 # Smoke test of the installed app: builds and installs the signed app, then drives its menu with
-# UI scripting and checks that the daemon keeps running. The terminal app needs Accessibility.
-# Usage: Tests/app.sh [--no-build]
+# UI scripting and checks that the daemon keeps running. It uses its own config (Tests/app), never
+# yours. The terminal app needs Accessibility.
+# Usage: [SCREENSHOTS=<folder for the failed checks>] Tests/app.sh [--no-build]
 #
 
 process='application process "KeyRemapper"'
 menu="menu 1 of menu bar item 1 of menu bar 2 of $process"
 alerts="every window of $process whose subrole is \"AXDialog\""
-config="$HOME/keyRemapperMac/config.json"
-configBackup=$(mktemp)
+root=$(cd "$(dirname "$0")/.." && pwd)
+app=/Applications/KeyRemapper.app
+fixture="$root/Tests/app/config.json"
+configFolder=$(cd "$(mktemp -d)" && pwd -P)
+config="$configFolder/config.json"
 failures=0
 
 ui() { osascript -e "tell application \"System Events\" to $1"; }
@@ -45,6 +49,7 @@ check() {
   else
     echo "FAIL: $name"
     failures=$((failures + 1))
+    [[ -z "${SCREENSHOTS:-}" ]] || screencapture -x "$SCREENSHOTS/failure-$failures.png" || true
   fi
 }
 
@@ -56,9 +61,30 @@ waitFor() {
   return 1
 }
 
-frontApp=$(lsappinfo info -only bundleid "$(lsappinfo front)" | cut -d'"' -f4)
+isClosed() { ! pgrep -x KeyRemapper >/dev/null && ! daemonRuns; }
+# The daemon quits with the app
+closeApp() {
+  pkill -x KeyRemapper || true
+  waitFor isClosed
+}
+# Leaves the app as it was, with the real config
+cleanUp() {
+  closeApp || true
+  rm -rf "$configFolder"
+  if ((wasRunning)); then open "$app"; fi
+}
 
-"$(dirname "$0")/../Scripts/install.sh" "$@"
+frontApp=$(lsappinfo info -only bundleid "$(lsappinfo front)" | cut -d'"' -f4) || true
+[[ -n "$frontApp" && "$frontApp" != com.apple.finder ]] || frontApp=com.apple.calculator
+wasRunning=0
+if pgrep -x KeyRemapper >/dev/null; then wasRunning=1; fi
+
+cp "$fixture" "$config"
+trap cleanUp EXIT
+# Closed before the install, which would open it again with the real config
+closeApp || { echo "KeyRemapper didn't quit" >&2; exit 1; }
+"$root/Scripts/install.sh" "$@"
+open "$app" --args -configFolder "$configFolder"
 
 check "starts the daemon" waitFor daemonRuns
 pid=$(daemonPid)
@@ -73,18 +99,17 @@ check "survives switching apps while paused" daemonIs "$pid"
 clickMenu Resume
 check "resumes" menuHas Pause
 
-profiles=$(profileItems)
-active=$(while read -r name; do isChecked "$name" && echo "$name"; done <<< "$profiles")
+profiles=$'Test 1\nTest 2'
+check "lists the profiles of the config" profilesAre "$profiles"
+check "starts with the first profile" isChecked "Test 1"
 while read -r name; do
   clickMenu "$name"
   check "switches to profile \"$name\"" isChecked "$name"
 done <<< "$profiles"
-clickMenu "$active"
+clickMenu "Test 1"
 check "survives switching profiles" daemonIs "$pid"
 
-cp -p "$config" "$configBackup"
-trap 'cp -p "$configBackup" "$config"' EXIT
-{ echo '// A comment'; cat "$configBackup"; } > "$config"
+{ echo '// A comment'; cat "$fixture"; } > "$config"
 sleep 1.5
 check "lists the profiles of a config with comments" waitFor profilesAre "$profiles"
 check "keeps remapping with comments in the config" menuHas Pause
@@ -94,13 +119,13 @@ echo '{' > "$config"
 check "reloads the config when it's saved, reporting errors" waitFor hasAlert
 dismissAlert
 check "stops remapping with an invalid config" menuHas Resume
-cp -p "$configBackup" "$config"
+cp "$fixture" "$config"
 check "resumes when the config is fixed" waitFor menuHas Pause
 echo '{ "profiles": {} }' > "$config"
 check "reports the errors of the daemon" waitFor hasAlert
 dismissAlert
 check "stops remapping on errors of the daemon" menuHas Resume
-cp -p "$configBackup" "$config"
+cp "$fixture" "$config"
 check "resumes when the config is fixed again" waitFor menuHas Pause
 check "shows no alerts after fixing the config" hasNoAlerts
 clickMenu Pause

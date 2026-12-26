@@ -1,0 +1,14 @@
+{
+  "profiles": [
+    {
+      "name": "Test 1",
+      "remaps": [{ "from": "F18", "to": "F19" }],
+      "tests": [["F18", "F19"]]
+    },
+    {
+      "name": "Test 2",
+      "rules": [{ "from": ["F18"], "to": "F19" }],
+      "tests": [["F18", "F19"]]
+    }
+  ]
+}

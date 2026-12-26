@@ -1,0 +1,44 @@
+# The test of the real app (make test-app), started by hand. Releases need a passing run.
+name: App test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app-test:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      SCREENSHOTS: ${{ runner.temp }}/app-test
+    steps:
+      - uses: actions/checkout@v7
+      # The install scripts. They sign with a certificate made on the spot, so no secrets are needed.
+      - run: |
+          mkdir -p "$SCREENSHOTS"
+          echo "DOTFILES_DIR=$RUNNER_TEMP/dotfiles" >> "$GITHUB_ENV"
+          git clone --quiet --depth 1 https://github.com/goerwin/dotfiles "$RUNNER_TEMP/dotfiles"
+      # Their own time limits, below the job's: a stuck run still saves its logs.
+      - run: make install
+        timeout-minutes: 10
+      - run: Tests/allow-app.sh 2>&1 | tee "$SCREENSHOTS/allow.txt"
+        shell: bash
+        timeout-minutes: 4
+      - run: Tests/app.sh --no-build 2>&1 | tee "$SCREENSHOTS/test.txt"
+        shell: bash
+        timeout-minutes: 6
+      - if: failure()
+        timeout-minutes: 3
+        run: |
+          screencapture -x "$SCREENSHOTS/end.png" || true
+          sudo sfltool dumpbtm > "$SCREENSHOTS/background-items.txt" 2>&1 || true
+          log show --last 10m --predicate 'process == "tccd" OR process == "smd" OR process == "backgroundtaskmanagementd" OR process BEGINSWITH "KeyRemapper" OR process == "authd"' > "$SCREENSHOTS/system.txt" 2>&1 || true
+          osascript -e 'tell application "System Events" to get {role, name, description} of entire contents of window 1 of process "System Settings"' > "$SCREENSHOTS/settings.txt" 2>&1 || true
+          cp ~/Library/Logs/DiagnosticReports/KeyRemapper* "$SCREENSHOTS/" 2>/dev/null || true
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-test
+          path: ${{ runner.temp }}/app-test
