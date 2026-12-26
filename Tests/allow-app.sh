@@ -31,32 +31,53 @@ open /Applications/KeyRemapper.app --args -configFolder "$root/Tests/app"
 
 osascript - <<'EOF'
 on waitForAlert()
-  tell application "System Events"
-    repeat 60 times
+  repeat 60 times
+    tell application "System Events"
       if exists process "KeyRemapper" then
         if exists (first window of process "KeyRemapper" whose subrole is "AXDialog") then return
       end if
-      delay 0.5
-    end repeat
-  end tell
+    end tell
+    delay 0.5
+  end repeat
   error "KeyRemapper didn't ask to be allowed"
 end waitForAlert
 
-my waitForAlert()
-tell application "System Events"
-  click button "OK" of (first window of process "KeyRemapper" whose subrole is "AXDialog")
-  repeat 60 times
-    try
-      repeat with element in (entire contents of window 1 of process "System Settings")
-        if role of element is "AXCheckBox" and (name of element contains "KeyRemapper" or description of element contains "KeyRemapper") then
-          if value of element is 0 then click element
-          return "Turned on KeyRemapper"
+-- The switch in the same row as the name of the app
+on findSwitch()
+  set nameY to missing value
+  set switches to {}
+  tell application "System Events"
+    repeat with element in (entire contents of window 1 of process "System Settings")
+      try
+        set elementRole to role of element
+        if elementRole is "AXStaticText" and nameY is missing value then
+          if value of element is "KeyRemapper" or name of element is "KeyRemapper" then set nameY to item 2 of (get position of element)
+        else if elementRole is "AXCheckBox" then
+          set end of switches to {contents of element, item 2 of (get position of element)}
         end if
-      end repeat
-    end try
-    delay 0.5
+      end try
+    end repeat
+  end tell
+  if nameY is missing value then return missing value
+  repeat with candidate in switches
+    set distance to (item 2 of candidate) - nameY
+    if distance > -20 and distance < 20 then return item 1 of candidate
   end repeat
-end tell
+  return missing value
+end findSwitch
+
+my waitForAlert()
+tell application "System Events" to click button "OK" of (first window of process "KeyRemapper" whose subrole is "AXDialog")
+repeat 20 times
+  try
+    set appSwitch to my findSwitch()
+    if appSwitch is not missing value then
+      tell application "System Events" to click appSwitch
+      return "Turned on KeyRemapper"
+    end if
+  end try
+  delay 0.5
+end repeat
 error "KeyRemapper isn't in Login Items & Extensions"
 EOF
 

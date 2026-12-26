@@ -34,7 +34,17 @@ jobs:
           screencapture -x "$SCREENSHOTS/end.png" || true
           sudo sfltool dumpbtm > "$SCREENSHOTS/background-items.txt" 2>&1 || true
           log show --last 10m --predicate 'process == "tccd" OR process == "smd" OR process == "backgroundtaskmanagementd" OR process BEGINSWITH "KeyRemapper" OR process == "authd"' > "$SCREENSHOTS/system.txt" 2>&1 || true
-          osascript -e 'tell application "System Events" to get {role, name, description} of entire contents of window 1 of process "System Settings"' > "$SCREENSHOTS/settings.txt" 2>&1 || true
+          osascript > "$SCREENSHOTS/settings.txt" 2>&1 <<'EOF' || true
+          set output to ""
+          tell application "System Events"
+            repeat with element in (entire contents of window 1 of process "System Settings")
+              try
+                set output to output & (role of element) & " | " & (name of element as text) & " | " & (value of element as text) & " | " & (description of element as text) & " | " & (item 2 of (get position of element)) & linefeed
+              end try
+            end repeat
+          end tell
+          output
+          EOF
           cp ~/Library/Logs/DiagnosticReports/KeyRemapper* "$SCREENSHOTS/" 2>/dev/null || true
       - if: failure()
         uses: actions/upload-artifact@v7
