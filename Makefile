@@ -56,5 +56,6 @@ release:
 		CODE_SIGN_IDENTITY="$(or $(CODE_SIGNING_IDENTITY),-)" $(if $(CODE_SIGNING_IDENTITY),,DEVELOPMENT_TEAM=) build
 	"$(DOTFILES_DIR)/lib/mac-release/dmg.zsh" $(RELEASE_BUILD)/Build/Products/Release/KeyRemapper.app dist
 
+# Needs a passing run of the app test on the commit.
 release-patch release-minor release-major:
-	"$(DOTFILES_DIR)/lib/mac-release/tag.zsh" $(@:release-%=%)
+	"$(DOTFILES_DIR)/lib/mac-release/tag.zsh" $(@:release-%=%) --needs app-test.yml

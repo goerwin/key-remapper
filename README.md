@@ -190,7 +190,7 @@ make icons                           # regenerates the app and menu bar icons fr
 - Use `$HOME` instead of `~` in `CONFIG`, zsh doesn't expand it there
 - `make install` (or `Scripts/install.sh`) signs the app and daemon with the self-signed local certificate from [dotfiles](https://github.com/goerwin/dotfiles) (`lib/signing.zsh`), creating it on first use. It never expires and keeps the _Accessibility_ and _Input Monitoring_ permissions across installs. It waits for the app and daemon to quit, and safely replaces `/Applications/KeyRemapper.app`. It asks for admin access only if needed. `Scripts/install.sh --no-build` reuses the last install build.
 - To sign with a specific certificate instead, run `make install CODE_SIGN_IDENTITY="<certificate name or SHA-1>"`. This uses manual signing for both the app and daemon.
-- `make test-app` replaces the installed app and needs _Accessibility_ for the terminal app. It uses its own config (`Tests/app`), never yours. Physical keystrokes can't be automated (it would need a virtual HID driver), so try a few keys after it
+- `make test-app` replaces the installed app and needs _Accessibility_ for the terminal app. It uses its own config (`Tests/app`), never yours. Physical keystrokes can't be automated (it would need a virtual HID driver), so try a few keys after it. It also runs on GitHub, started by hand (`gh workflow run app-test.yml --ref main`), where `Tests/allow-app.sh` grants the permissions first
 - `make dev-app` launches `.build/dev-app/Build/Products/Debug/KeyRemapper.app` without replacing the installed app or running tests. It uses your existing config and signing identity.
 - `make dev` needs no app, helper or signing. Quit KeyRemapper first and grant _Input Monitoring_ and _Accessibility_ to the terminal app. Stop it with Ctrl+C
 - Xcode: open `KeyRemapper.xcodeproj` and sign both targets (KeyRemapper, Daemon) with your Apple Development certificate. The daemon only accepts apps signed with the same certificate
@@ -201,7 +201,7 @@ More dev notes in [NOTES.md](NOTES.md).
 
 ## Release
 
-From a clean `main` that's pushed, run `make release-patch`, `make release-minor` or `make release-major`. It previews the release notes and, after you confirm, pushes the version tag. GitHub Actions then publishes `KeyRemapper-<version>.dmg`, its `SHA256SUMS` and the signed `appcast.xml` that Sparkle checks for updates.
+From a clean `main` that's pushed, start the app test with `gh workflow run app-test.yml --ref main`. Once it passes on that commit (releases refuse to start without it), run `make release-patch`, `make release-minor` or `make release-major`. It previews the release notes and, after you confirm, pushes the version tag. GitHub Actions then publishes `KeyRemapper-<version>.dmg`, its `SHA256SUMS` and the signed `appcast.xml` that Sparkle checks for updates.
 
 The release runs the shared [Mac release workflow](https://github.com/goerwin/dotfiles#mac-releases), which lists the repository secrets it needs.
 
