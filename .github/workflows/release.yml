@@ -17,3 +17,4 @@ jobs:
       app-name: KeyRemapper
       checks: make ci
       build: make release
+      required-workflow: app-test.yml
