@@ -5,8 +5,10 @@
 
 #include <windows.h>
 
+#include <sddl.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <wtsapi32.h>
 
 #include <filesystem>
 #include <fstream>
@@ -24,6 +26,7 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "wtsapi32.lib")
 
 namespace fs = std::filesystem;
 
@@ -31,6 +34,10 @@ const auto APP_NAME = L"KeyRemapper";
 const auto RELEASES_URL =
     L"https://github.com/goerwin/key-remapper/releases/latest";
 const auto RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+// Windows notes here the ones turned off in its settings
+const auto RUN_STATE_KEY =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer"
+    L"\\StartupApproved\\Run";
 
 enum Message : UINT {
   WM_TRAY = WM_APP + 1,
@@ -56,10 +63,8 @@ class App {
 
   int run() {
     createWindow();
+    WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
     addTrayIcon();
-    setAppNameOf(GetForegroundWindow());
-    SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, NULL,
-                    onForeground, 0, 0, WINEVENT_OUTOFCONTEXT);
 
     keyboards.onError = [this](std::string error) {
       PostMessageW(window, WM_KEYBOARDS_ERROR, 0,
@@ -104,7 +109,16 @@ class App {
     DWORD size = sizeof(value);
     return RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, APP_NAME, RRF_RT_REG_SZ,
                         NULL, value, &size) == ERROR_SUCCESS &&
-           value == getLaunchCommand();
+           value == getLaunchCommand() && !isTurnedOffInWindows();
+  }
+
+  static bool isTurnedOffInWindows() {
+    BYTE state[64] = {};
+    DWORD size = sizeof(state);
+    return RegGetValueW(HKEY_CURRENT_USER, RUN_STATE_KEY, APP_NAME,
+                        RRF_RT_REG_BINARY, NULL, state,
+                        &size) == ERROR_SUCCESS &&
+           state[0] & 1;
   }
 
   static void setLaunchAtLogin(bool isOn) {
@@ -112,6 +126,7 @@ class App {
       RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, APP_NAME);
       return;
     }
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_STATE_KEY, APP_NAME);
     auto command = getLaunchCommand();
     RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, APP_NAME, REG_SZ,
                     command.c_str(),
@@ -120,7 +135,7 @@ class App {
 
  private:
   static constexpr UINT TRAY_ID = 1;
-  static constexpr UINT_PTR RELOAD_TIMER = 1;
+  static constexpr UINT_PTR RELOAD_TIMER = 1, WATCH_TIMER = 2;
 
   fs::path configFolder;
   Keyboards keyboards;
@@ -130,27 +145,28 @@ class App {
   UINT taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
   bool isPaused = false;
   bool isRemapping = false;
+  bool isAway = false;  // another user is using the PC
   bool isShowingError = false;
   int profileIdx = 0;
   std::string loadedConfig;
 
   // Remapping
 
-  void start() {
+  // With an error, it goes on with the rules it had
+  bool start() {
     isPaused = false;
-    isRemapping = false;
     std::string error;
     try {
       loadedConfig = "";
       loadedConfig = readConfig();
       keyboards.start(loadedConfig, getResource(IDR_SYMBOLS), profileIdx);
-      isRemapping = true;
     } catch (const std::exception& err) {
-      keyboards.stop();
       error = err.what();
     }
+    isRemapping = keyboards.isStarted();
     updateTrayIcon();
     if (!error.empty()) showError(error);
+    return error.empty();
   }
 
   void pause() {
@@ -158,6 +174,18 @@ class App {
     isPaused = true;
     isRemapping = false;
     updateTrayIcon();
+  }
+
+  // The driver is shared by all the users, so it only remaps for the one who
+  // is using the PC
+  void onSessionChange(WPARAM change) {
+    if (change == WTS_CONSOLE_DISCONNECT) {
+      isAway = true;
+      keyboards.stop();
+    } else if (change == WTS_CONSOLE_CONNECT && isAway) {
+      isAway = false;
+      if (!isPaused) start();
+    }
   }
 
   void onKeyboardsError(std::string error) {
@@ -185,15 +213,20 @@ class App {
     std::ofstream(getConfigPath(), std::ios::binary) << getResource(IDR_CONFIG);
   }
 
+  // Tries again until it can, the folder may have been deleted
   void watchConfig() {
     configChange = FindFirstChangeNotificationW(
         configFolder.c_str(), TRUE,
         FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME);
+    if (configChange == INVALID_HANDLE_VALUE)
+      SetTimer(window, WATCH_TIMER, 1000, NULL);
+    else
+      KillTimer(window, WATCH_TIMER);
   }
 
   // Only when something the config uses changed. Fixing an error resumes it
   void onConfigChange() {
-    if (isPaused) return;
+    if (isPaused || isAway) return;
     try {
       if (isRemapping && readConfig() == loadedConfig) return;
     } catch (const std::exception&) {
@@ -206,27 +239,6 @@ class App {
     auto resource = FindResourceW(NULL, MAKEINTRESOURCEW(id), RT_RCDATA);
     auto data = (const char*)LockResource(LoadResource(NULL, resource));
     return std::string(data, SizeofResource(NULL, resource));
-  }
-
-  // Foreground app
-
-  static void CALLBACK onForeground(HWINEVENTHOOK, DWORD, HWND hwnd, LONG, LONG,
-                                    DWORD, DWORD) {
-    instance->setAppNameOf(hwnd);
-  }
-
-  void setAppNameOf(HWND hwnd) {
-    DWORD pid = 0;
-    GetWindowThreadProcessId(hwnd, &pid);
-    auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    wchar_t path[1024] = {};
-    DWORD size = 1024;
-    if (process) {
-      QueryFullProcessImageNameW(process, 0, path, &size);
-      CloseHandle(process);
-    }
-    keyboards.setAppName(
-        Keyboards::toUtf8(fs::path(path).filename().wstring()));
   }
 
   // Inno Setup leaves it next to the app
@@ -315,13 +327,17 @@ class App {
 
   void onCommand(UINT id) {
     if (id >= ID_PROFILE) {
+      auto previousIdx = profileIdx;
       profileIdx = id - ID_PROFILE;
-      return start();
+      if (!start()) profileIdx = previousIdx;
+      return;
     }
 
     switch (id) {
       case ID_TOGGLE:
-        return isRemapping ? pause() : start();
+        if (isRemapping) return pause();
+        start();
+        return;
       case ID_OPEN_CONFIG:
         return open(configFolder.wstring());
       case ID_LOGGER:
@@ -421,8 +437,15 @@ class App {
         onCommand(LOWORD(wParam));
         return 0;
       case WM_TIMER:
+        if (wParam == WATCH_TIMER) {
+          watchConfig();
+          if (configChange == INVALID_HANDLE_VALUE) return 0;
+        }
         KillTimer(window, RELOAD_TIMER);
         onConfigChange();
+        return 0;
+      case WM_WTSSESSION_CHANGE:
+        onSessionChange(wParam);
         return 0;
       case WM_LOG: {
         std::unique_ptr<std::string> text((std::string*)lParam);
@@ -463,7 +486,10 @@ class App {
       if (count && result == WAIT_OBJECT_0) {
         // Editors save in several steps
         SetTimer(window, RELOAD_TIMER, 300, NULL);
-        FindNextChangeNotification(configChange);
+        if (!FindNextChangeNotification(configChange)) {
+          FindCloseChangeNotification(configChange);
+          watchConfig();
+        }
       }
 
       MSG message;
@@ -490,13 +516,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     if (arg == L"--config-folder" && i + 1 < argc) configFolder = argv[++i];
   }
 
-  // The installer also checks it
+  // One per user
   auto mutex = CreateMutexW(NULL, FALSE, L"KeyRemapper");
   if (!mutex || GetLastError() == ERROR_ALREADY_EXISTS) {
     MessageBoxW(NULL, L"KeyRemapper is already running. Its icon is next to the clock.",
                 APP_NAME, MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
     return 1;
   }
+
+  // For the installer, which may run as another user
+  SECURITY_ATTRIBUTES security = {sizeof(security)};
+  ConvertStringSecurityDescriptorToSecurityDescriptorW(
+      L"D:(A;;GA;;;WD)", SDDL_REVISION_1, &security.lpSecurityDescriptor, NULL);
+  CreateMutexW(&security, FALSE, L"Global\\KeyRemapper");
 
   if (!configFolder) {
     PWSTR home;
