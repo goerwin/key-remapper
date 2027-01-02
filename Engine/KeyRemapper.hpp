@@ -108,7 +108,6 @@ class KeyRemapper {
     auto keyEvents =
         applyAction(rules[press.ruleIdx].holds[press.keyIdx], key, true);
     for (auto &keyEvent : keyEvents) keyEvent.repeats = false;
-    trackSentKeys(keyEvents, key);
 
     if (applyKeysCb)
       applyKeysCb(appName, keyboard, keyboardDescription,
@@ -183,6 +182,7 @@ class KeyRemapper {
     variables.clear();
     presses.clear();
     sentKeys.clear();
+    releasedKeys.clear();
     pendingHoldKey = "";
     lastTapKey = "";
     tapCount = 0;
@@ -243,6 +243,8 @@ class KeyRemapper {
   // Keys sent down that are still down, with the key that sent them, in the
   // order they were sent
   std::vector<std::pair<String, String>> sentKeys;
+  // Keys released by an :up, with the held key that sent them
+  std::map<String, String> releasedKeys;
   String pendingHoldKey;
   String lastTapKey;
   int tapCount;
@@ -283,7 +285,6 @@ class KeyRemapper {
       trackSentKeys(keyEvents);
 
       auto sent = applyAction(rule.tos[press.keyIdx], key, true);
-      trackSentKeys(sent, key);
       keyEvents = Helpers::concatArrays(keyEvents, sent);
 
       if (!rule.holds[press.keyIdx].empty()) pendingHoldKey = key;
@@ -340,17 +341,15 @@ class KeyRemapper {
       }
 
       auto tapped = applyAction(tap, key, false);
-      trackSentKeys(tapped);
       keyEvents = Helpers::concatArrays(keyEvents, tapped);
     }
 
     auto afterKeyUp = applyAction(rule.afterKeyUps[press.keyIdx], key, false);
-    trackSentKeys(afterKeyUp);
     return Helpers::concatArrays(keyEvents, afterKeyUp);
   }
 
   // Sets and unsets the variables of action and returns its keys, tapped. With
-  // holdsLast, the last one is left down
+  // holdsLast, the last one is left down until currentKey is released
   KeyEvents applyAction(String action, String currentKey, bool holdsLast) {
     Strings tokens;
     for (auto &token : Helpers::split(action, ' ')) {
@@ -362,11 +361,22 @@ class KeyRemapper {
         tokens.push_back(token);
     }
 
-    String str = "";
+    KeyEvents result = {};
     for (size_t i = 0; i < tokens.size(); i++) {
       auto token = tokens[i];
       if (token.rfind(DELAY + ":", 0) != 0 && !isText(token)) {
         auto [keys, state] = splitToken(token);
+
+        if (state == "restore") {
+          result = Helpers::concatArrays(result, restoreKeys(keys));
+          continue;
+        }
+        if (state == "up")
+          for (auto &key : keys) {
+            auto it = findSentKey(key);
+            if (it != sentKeys.end()) releasedKeys[key] = it->second;
+          }
+
         token = "";
         for (auto &key : keys)
           token += (token.empty() ? "" : "+") +
@@ -376,10 +386,26 @@ class KeyRemapper {
         else if (holdsLast && i == tokens.size() - 1)
           token += ":down";
       }
-      str += token + " ";
+      auto keyEvents = getKeyEventsFromString(token);
+      trackSentKeys(keyEvents, holdsLast ? currentKey : "");
+      result = Helpers::concatArrays(result, keyEvents);
     }
 
-    return getKeyEventsFromString(str);
+    return result;
+  }
+
+  // Presses again the keys that an :up released, while the key that sent them
+  // is still held
+  KeyEvents restoreKeys(Strings keys) {
+    KeyEvents keyEvents = {};
+    for (auto &key : keys) {
+      auto it = releasedKeys.find(key);
+      if (it == releasedKeys.end() || findSentKey(key) != sentKeys.end())
+        continue;
+      keyEvents.push_back(getKeyEvent(key, true));
+      sentKeys.push_back({key, it->second});
+    }
+    return keyEvents;
   }
 
   bool matches(Rule &rule, String key) {
@@ -431,6 +457,9 @@ class KeyRemapper {
   // The keys sender left down, the last sent first. The ones the user is
   // holding are released when the user releases them
   KeyEvents releaseSentKeys(String sender) {
+    for (auto it = releasedKeys.begin(); it != releasedKeys.end();)
+      it = it->second == sender ? releasedKeys.erase(it) : std::next(it);
+
     KeyEvents keyEvents = {};
     for (auto it = sentKeys.rbegin(); it != sentKeys.rend(); it++) {
       if (it->second != sender) continue;
@@ -554,7 +583,7 @@ class KeyRemapper {
       }
 
       auto [keys, state] = splitToken(token);
-      if (state != "" && state != "up")
+      if (state != "" && state != "up" && state != "restore")
         throw std::runtime_error(where + ": invalid \"" + token +
                                  "\", keys are released by themselves");
       for (auto &key : keys)

@@ -5,7 +5,6 @@
 - [ ] global shortcuts
 - [ ] Memory leaks
 - [ ] bug keyboard can become unresponsive after going to sleep/long time inactivity
-- [ ] Windows config: after Alt + Tab and Esc (or Enter, Caps) with Alt still held, Alt + A types "a". Ctrl should be pressed again, as the old config did
 - [ ] shortcuts for mission control, launchpad?
   - maybe via shell command
   ```sh
