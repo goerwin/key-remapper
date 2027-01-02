@@ -170,6 +170,22 @@ int main(int argc, const char* argv[]) {
   expect("clicks and brightness",
          "right:down right:up brightness:10 brightness:10");
 
+  auto changeBrightness = runtime.changeBrightness;
+  int changes = 0;
+  runtime.changeBrightness = [&](int) {
+    currentTime += 30;
+    if (++changes < 50) return;
+    Helpers::print("FAIL: tick never returns when an action is slow");
+    exit(1);
+  };
+  press(runtime, "B", true);
+  currentTime += 100;
+  runtime.tick();
+  press(runtime, "B", false);
+  runtime.changeBrightness = changeBrightness;
+  check("tick returns when an action takes longer than the repeat interval",
+        changes == 2);
+
   tap(runtime, "PrtScr");
   press(runtime, "PrtScr", true, "VID_0003&PID_0004");
   press(runtime, "PrtScr", false, "VID_0003&PID_0004");

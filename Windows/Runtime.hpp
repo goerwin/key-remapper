@@ -94,7 +94,10 @@ class Runtime {
   }
 
   void tick() {
-    for (auto time = nextTimer(); time <= now(); time = nextTimer()) {
+    // Not the current time of each turn, or it would never end when sending
+    // takes longer than the repeat interval
+    auto end = now();
+    for (auto time = nextTimer(); time <= end; time = nextTimer()) {
       if (time == delayTime) {
         delayTime = NEVER;
         sendKeyEvents({});
