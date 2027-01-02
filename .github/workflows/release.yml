@@ -9,7 +9,26 @@ permissions:
   contents: write
 
 jobs:
+  # Before the Mac release, so a failure here publishes nothing
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: Windows/build.ps1 test
+      - run: Windows/build.ps1 installer -Version ($env:TAG ? $env:TAG.TrimStart('v') : '0.0.0')
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/*-Setup.exe
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   shared:
+    needs: windows
     secrets: inherit
     uses: goerwin/dotfiles/.github/workflows/shared-mac-release.yml@main
     with:
@@ -18,3 +37,18 @@ jobs:
       checks: make ci
       build: make release
       required-workflow: app-test.yml
+
+  windows-release:
+    if: github.event_name == 'push'
+    needs: shared
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: dist
+      - run: gh release upload "$GITHUB_REF_NAME" dist/*-Setup.exe --clobber
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}

@@ -14,3 +14,11 @@ jobs:
     with:
       runner: macos-latest
       run: make ci
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: Windows/build.ps1 test
+      - run: Windows/build.ps1 installer
