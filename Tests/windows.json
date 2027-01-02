@@ -1,0 +1,37 @@
+// With the keys of Windows (Windows/symbols.json)
+{
+  "rules": [
+    // Alt as Ctrl, except for Alt + Tab. Alt is left down until it's released
+    {
+      "from": ["AltL"],
+      "optional": ["any"],
+      "to": "CtrlL set:alt",
+      "afterKeyUp": "unset:alt unset:altTab"
+    },
+    { "from": ["Tab"], "optional": ["any"], "if": "altTab", "to": "Tab" },
+    { "from": ["Tab"], "optional": ["any"], "if": "alt", "to": "CtrlL:up AltL+Tab set:altTab" },
+    { "from": ["Esc"], "optional": ["any"], "if": "altTab", "to": "Esc", "afterKeyUp": "AltL:up unset:altTab" },
+
+    // Win alone does nothing
+    { "from": ["WinL"], "optional": ["any"] },
+    { "from": ["C"], "modifiers": ["WinL"], "to": "LeftClick" },
+    { "from": ["A", "N"], "modifiers": ["WinL"], "to": ["text:á", "text:ñ"] },
+    { "from": ["A", "N"], "modifiers": ["WinL", "ShiftL"], "to": ["text:Á", "text:Ñ"] },
+    { "from": ["K"], "modifiers": ["AltL"], "to": "PageUp" }
+  ],
+  "tests": [
+    ["AltL", "CtrlL"],
+    ["AltL:down C AltL:up", "CtrlL:down C CtrlL:up"],
+    ["AltL:down Tab AltL:up", "CtrlL:down CtrlL:up AltL:down Tab AltL:up"],
+    ["AltL:down Tab Tab AltL:up", "CtrlL:down CtrlL:up AltL:down Tab Tab AltL:up"],
+    ["AltL:down ShiftL:down Tab ShiftL:up AltL:up", "CtrlL:down ShiftL:down CtrlL:up AltL:down Tab ShiftL:up AltL:up"],
+    ["AltL:down Tab Esc AltL:up", "CtrlL:down CtrlL:up AltL:down Tab Esc AltL:up"],
+    ["AltL:down Tab AltL:up AltL:down C AltL:up", "CtrlL:down CtrlL:up AltL:down Tab AltL:up CtrlL:down C CtrlL:up"],
+    ["AltL:down K AltL:up", "CtrlL:down CtrlL:up PageUp CtrlL:down CtrlL:up"],
+
+    ["WinL", ""],
+    ["WinL:down C WinL:up", "LeftClick"],
+    ["WinL:down A N WinL:up", "text:á text:ñ"],
+    ["WinL:down ShiftL:down A ShiftL:up WinL:up", "ShiftL:down ShiftL:up text:Á ShiftL:down ShiftL:up"]
+  ]
+}
