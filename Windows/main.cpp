@@ -13,6 +13,7 @@
 #include <optional>
 
 #include "../Common/Config.hpp"
+#include "./Brightness.hpp"
 #include "./DeviceLinks.hpp"
 #include "./Keyboards.hpp"
 #include "./resources.h"
@@ -34,7 +35,8 @@ const auto RUN_KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 enum Message : UINT {
   WM_TRAY = WM_APP + 1,
   WM_LOG,             // lParam: std::string*
-  WM_KEYBOARDS_ERROR  // lParam: std::string*
+  WM_KEYBOARDS_ERROR,  // lParam: std::string*
+  WM_BRIGHTNESS        // wParam: int, percent to add
 };
 
 enum Command : UINT {
@@ -68,6 +70,10 @@ class App {
     };
     keyboards.onLog = [this](std::string log) {
       PostMessageW(window, WM_LOG, 0, (LPARAM) new std::string(log));
+    };
+
+    keyboards.onBrightness = [this](int percent) {
+      PostMessageW(window, WM_BRIGHTNESS, percent, 0);
     };
 
     try {
@@ -426,6 +432,16 @@ class App {
       case WM_KEYBOARDS_ERROR: {
         std::unique_ptr<std::string> error((std::string*)lParam);
         onKeyboardsError(*error);
+        return 0;
+      }
+      case WM_BRIGHTNESS: {
+        // All the waiting ones at once, or it would go on after the release
+        int percent = (int)wParam;
+        MSG next;
+        while (PeekMessageW(&next, window, WM_BRIGHTNESS, WM_BRIGHTNESS,
+                            PM_REMOVE))
+          percent += (int)next.wParam;
+        Brightness::change(percent);
         return 0;
       }
       case WM_DESTROY: {

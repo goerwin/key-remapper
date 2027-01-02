@@ -10,7 +10,6 @@
 #include <string>
 #include <thread>
 
-#include "./Brightness.hpp"
 #include "./Runtime.hpp"
 #include "./vendors/interception/interception.h"
 
@@ -24,6 +23,8 @@ class Keyboards {
   std::function<void(std::string)> onError = [](std::string) {};
   std::function<void()> onEmergencyQuit = [] {};
   std::function<void(std::string)> onLog = [](std::string) {};
+  // It's slow, so it can't be done in the keyboards thread
+  std::function<void(int percent)> onBrightness = [](int) {};
 
   std::atomic<bool> isLogging = false;
 
@@ -42,7 +43,7 @@ class Keyboards {
     runtime.sendClick = [this](Runtime::Button button, bool isDown) {
       sendClick(button, isDown);
     };
-    runtime.changeBrightness = Brightness::change;
+    runtime.changeBrightness = onBrightness;
     readRepeatSettings();
     runtime.load(config, symbols, profileIdx);
     runtime.setLogCb([this](std::string log) {
