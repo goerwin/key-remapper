@@ -13,7 +13,9 @@
     { "from": ["K"], "to": "X delay:25" },
     { "from": ["L"], "to": "X:up" },
     { "from": ["M"], "to": "currentKey:up" },
-    { "from": ["N"], "optional": ["any"], "to": "CmdL+X:up Y" }
+    { "from": ["N"], "optional": ["any"], "to": "CmdL+X:up Y" },
+    { "from": ["O"], "modifiers": ["CmdL"], "to": "text:á+: X" },
+    { "from": ["P"], "to": "X text:ñ" }
   ],
   "tests": [
     ["A", "B"],
@@ -39,6 +41,11 @@
     ["X:down L X:up", "X:down X:up"],
     ["L", "X:up"],
     ["M", "M:up"],
-    ["CmdL:down X:down N X:up CmdL:up", "CmdL:down X:down X:up CmdL:up Y"]
+    ["CmdL:down X:down N X:up CmdL:up", "CmdL:down X:down X:up CmdL:up Y"],
+
+    // Texts are sent once, as they are
+    ["CmdL:down O CmdL:up", "CmdL:down CmdL:up text:á+: X CmdL:down CmdL:up"],
+    ["P:down", "X text:ñ"],
+    ["P", "X text:ñ"]
   ]
 }
