@@ -99,6 +99,7 @@ Each action is space separated. Like Karabiner, the last key of `to` and `hold` 
 "to": "currentKey"             // the pressed key
 "to": "text:á"                 // types a text, without spaces
 "to": "AltL:up LeftClick"      // releases Alt, then holds the click
+"to": "AltL:restore"           // presses Alt again after an AltL:up, until its key is released
 "to": "set:myVar"              // turns on a variable, unset:myVar turns it off
 ```
 

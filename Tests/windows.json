@@ -10,14 +10,15 @@
     },
     { "from": ["Tab"], "optional": ["any"], "if": "altTab", "to": "Tab" },
     { "from": ["Tab"], "optional": ["any"], "if": "alt", "to": "CtrlL:up AltL+Tab set:altTab" },
-    { "from": ["Esc"], "optional": ["any"], "if": "altTab", "to": "Esc", "afterKeyUp": "AltL:up unset:altTab" },
+    { "from": ["Esc"], "optional": ["any"], "if": "altTab", "to": "Esc", "afterKeyUp": "AltL:up CtrlL:restore unset:altTab" },
 
     // Win alone does nothing
     { "from": ["WinL"], "optional": ["any"] },
     { "from": ["C"], "modifiers": ["WinL"], "to": "LeftClick" },
     { "from": ["A", "N"], "modifiers": ["WinL"], "to": ["text:á", "text:ñ"] },
     { "from": ["A", "N"], "modifiers": ["WinL", "ShiftL"], "to": ["text:Á", "text:Ñ"] },
-    { "from": ["K"], "modifiers": ["AltL"], "to": "PageUp" }
+    { "from": ["K"], "modifiers": ["AltL"], "to": "PageUp" },
+    { "from": ["B"], "optional": ["any"], "to": "B", "afterKeyUp": "CtrlL:restore" }
   ],
   "tests": [
     ["AltL", "CtrlL"],
@@ -25,7 +26,13 @@
     ["AltL:down Tab AltL:up", "CtrlL:down CtrlL:up AltL:down Tab AltL:up"],
     ["AltL:down Tab Tab AltL:up", "CtrlL:down CtrlL:up AltL:down Tab Tab AltL:up"],
     ["AltL:down ShiftL:down Tab ShiftL:up AltL:up", "CtrlL:down ShiftL:down CtrlL:up AltL:down Tab ShiftL:up AltL:up"],
-    ["AltL:down Tab Esc AltL:up", "CtrlL:down CtrlL:up AltL:down Tab Esc AltL:up"],
+    ["AltL:down Tab Esc A AltL:up", "CtrlL:down CtrlL:up AltL:down Tab Esc AltL:up CtrlL:down A CtrlL:up"],
+    ["AltL:down Tab Esc K A AltL:up", "CtrlL:down CtrlL:up AltL:down Tab Esc AltL:up CtrlL:down CtrlL:up PageUp CtrlL:down A CtrlL:up"],
+    ["AltL:down Tab Esc Tab AltL:up", "CtrlL:down CtrlL:up AltL:down Tab Esc AltL:up CtrlL:down CtrlL:up AltL:down Tab AltL:up"],
+    // Released before Esc, or never released by a rule: nothing to restore
+    ["AltL:down Tab Esc:down AltL:up Esc:up A", "CtrlL:down CtrlL:up AltL:down Tab Esc:down AltL:up Esc:up AltL:up A"],
+    ["B", "B"],
+    ["AltL:down B AltL:up", "CtrlL:down B CtrlL:up"],
     ["AltL:down Tab AltL:up AltL:down C AltL:up", "CtrlL:down CtrlL:up AltL:down Tab AltL:up CtrlL:down C CtrlL:up"],
     ["AltL:down K AltL:up", "CtrlL:down CtrlL:up PageUp CtrlL:down CtrlL:up"],
 
