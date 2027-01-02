@@ -88,11 +88,13 @@ function Build-Installer {
   Invoke-Checked $iscc.FullName '/Qp', "/DVersion=$Version", "$root\Windows\installer.iss"
 }
 
-# An .ico is a header and the PNGs. The gray one is for when it isn't remapping
+# An .ico is a header and the PNGs, without the margin that icons have on the Mac.
+# The gray one is for when it isn't remapping
 function Build-Icons {
   Add-Type -AssemblyName System.Drawing
   $iconset = "$root\KeyRemapper\Assets.xcassets\AppIcon.appiconset"
   $sizes = 16, 20, 24, 32, 48, 64, 256
+  $margin = 50
 
   foreach ($isGray in $false, $true) {
     $source = [Drawing.Image]::FromFile("$iconset\icon_512x512.png")
@@ -110,7 +112,7 @@ function Build-Icons {
       $graphics.InterpolationMode = 'HighQualityBicubic'
       $graphics.PixelOffsetMode = 'HighQuality'
       $area = New-Object Drawing.Rectangle 0, 0, $size, $size
-      $graphics.DrawImage($source, $area, 0, 0, $source.Width, $source.Height, 'Pixel', $attributes)
+      $graphics.DrawImage($source, $area, $margin, $margin, $source.Width - 2 * $margin, $source.Height - 2 * $margin, 'Pixel', $attributes)
       $stream = New-Object IO.MemoryStream
       $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
       , $stream.ToArray()
