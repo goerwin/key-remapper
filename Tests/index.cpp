@@ -1,5 +1,4 @@
-#include <mach-o/dyld.h>
-
+#include <filesystem>
 #include <iostream>
 
 #include "../Engine/Helpers.hpp"
@@ -26,28 +25,24 @@ bool throws(std::function<void()> fn) {
 }
 
 int main(int argc, const char *argv[]) {
-  char path[1024];
-  uint32_t size = sizeof(path);
-  if (_NSGetExecutablePath(path, &size) != 0) {
-    printf("buffer too small; need size %u\n", size);
-    return 1;
-  }
-
-  std::string dirPath = path;
-  dirPath = dirPath.substr(0, dirPath.find_last_of('/'));
+  auto dirPath = std::filesystem::path(argv[0]).parent_path().generic_string();
 
   auto symbols = Helpers::getJsonFile(
       dirPath + "/../KeyRemapper/Resources/symbols.json");
 
-  for (auto name : {"to", "modifiers", "clicks", "conditions", "variables", "taps",
-                    "holds", "keys", "vim"}) {
+  auto windowsSymbols =
+      Helpers::getJsonFile(dirPath + "/../Windows/symbols.json");
+
+  for (std::string name : {"to", "modifiers", "clicks", "conditions",
+                           "variables", "taps", "holds", "keys", "vim",
+                           "windows"}) {
     auto profile = Helpers::getJsonFile(dirPath + "/" + name + ".json");
-    auto results = TestHelpers::runTests(profile["tests"], profile, symbols);
+    auto results = TestHelpers::runTests(
+        profile["tests"], profile, name == "windows" ? windowsSymbols : symbols);
 
     expect(!results.is_null() && int(results["testsSize"]) > 0,
-           std::string(name) + ".json: no tests ran");
-    Helpers::print(std::string(name) +
-                   ".json: " + std::string(results["message"]));
+           name + ".json: no tests ran");
+    Helpers::print(name + ".json: " + std::string(results["message"]));
     expect(bool(results["ok"]), results["message"]);
   }
 
@@ -122,6 +117,7 @@ int main(int argc, const char *argv[]) {
            R"({ "rules": [{ "from": ["A"], "to": "B:down" }] })",
            R"({ "rules": [{ "from": ["A"], "to": "B:repeat" }] })",
            R"({ "rules": [{ "from": ["A"], "tap": "delay:x" }] })",
+           R"({ "rules": [{ "from": ["A"], "to": "text:" }] })",
            R"({ "rules": [{ "from": ["A", "B"], "hold": ["C"] }] })",
            R"({ "rules": [{ "from": ["A"], "to": ["C", 1] }] })",
            R"({ "rules": [{ "from": ["A"], "set": "a" }] })",

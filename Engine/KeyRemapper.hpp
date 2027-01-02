@@ -21,11 +21,12 @@ class KeyRemapper {
 
  public:
   struct KeyEvent {
-    String name;  // "delay" for a delay
+    String name;  // "delay" for a delay, "text" for a text
     ushort code;  // scancode
     bool isKeyDown;
     bool repeats = true;  // while it's down, like a held key
     int delay = 0;        // ms, for a delay
+    String text = "";     // UTF-8, for a text
   };
   typedef std::vector<KeyEvent> KeyEvents;
 
@@ -136,6 +137,8 @@ class KeyRemapper {
 
       if (keyEvent.name == DELAY)
         result += DELAY + ":" + std::to_string(keyEvent.delay);
+      else if (keyEvent.name == TEXT)
+        result += TEXT + ":" + keyEvent.text;
       else
         result += keyEvent.name + (keyEvent.isKeyDown ? ":down" : ":up");
     }
@@ -144,7 +147,7 @@ class KeyRemapper {
   }
 
   // Space separated: "A" (tap), "A:down", "A:up", "CmdL+A" (with the keys
-  // before it held, also with :down or :up) and "delay:25"
+  // before it held, also with :down or :up), "delay:25" and "text:á"
   KeyEvents getKeyEventsFromString(String str) {
     KeyEvents keyEvents = {};
 
@@ -154,6 +157,12 @@ class KeyRemapper {
       if (token.rfind(DELAY + ":", 0) == 0) {
         keyEvents.push_back(
             {DELAY, 0, true, false, atoi(token.substr(DELAY.size() + 1).c_str())});
+        continue;
+      }
+
+      if (isText(token)) {
+        keyEvents.push_back(
+            {TEXT, 0, true, false, 0, token.substr(TEXT.size() + 1)});
         continue;
       }
 
@@ -185,11 +194,13 @@ class KeyRemapper {
 
  private:
   const String DELAY = "delay";
+  const String TEXT = "text";
   const String SET = "set";
   const String UNSET = "unset";
   const std::set<String> MODIFIERS = {"CmdL",   "CmdR",   "AltL",
                                       "AltR",   "CtrlL",  "CtrlR",
-                                      "ShiftL", "ShiftR", "Fn"};
+                                      "ShiftL", "ShiftR", "WinL",
+                                      "WinR",   "Fn"};
 
   struct Remap {
     String from, to;
@@ -354,7 +365,7 @@ class KeyRemapper {
     String str = "";
     for (size_t i = 0; i < tokens.size(); i++) {
       auto token = tokens[i];
-      if (token.rfind(DELAY + ":", 0) != 0) {
+      if (token.rfind(DELAY + ":", 0) != 0 && !isText(token)) {
         auto [keys, state] = splitToken(token);
         token = "";
         for (auto &key : keys)
@@ -441,6 +452,8 @@ class KeyRemapper {
     return std::find(strings.begin(), strings.end(), str) != strings.end();
   }
 
+  bool isText(const String &token) { return token.rfind(TEXT + ":", 0) == 0; }
+
   // "CmdL+A:down" -> {CmdL, A}, "down"
   std::pair<Strings, String> splitToken(String token) {
     String state = "";
@@ -522,6 +535,12 @@ class KeyRemapper {
         auto ms = token.substr(DELAY.size() + 1);
         if (ms.empty() || ms.find_first_not_of("0123456789") != String::npos)
           throw std::runtime_error(where + ": invalid \"" + token + "\"");
+        continue;
+      }
+
+      if (isText(token)) {
+        if (token.size() == TEXT.size() + 1)
+          throw std::runtime_error(where + ": empty text");
         continue;
       }
 

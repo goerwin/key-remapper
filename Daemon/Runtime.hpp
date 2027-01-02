@@ -7,6 +7,7 @@
 
 #import "../Engine/Helpers.hpp"
 #import "../Engine/KeyRemapper.hpp"
+#import "../Common/Config.hpp"
 #import "../Common/StartResult.h"
 
 #import "./Keyboards.hpp"
@@ -76,19 +77,9 @@ class Runtime {
   void load(std::string configJson, std::string symbolsJson, int profileIdx) {
     stop();
 
+    auto profile = Config::getProfile(configJson, profileIdx);
     // symbols.json has comments
-    auto config = nlohmann::json::parse(configJson, nullptr, true, true);
     auto symbols = nlohmann::json::parse(symbolsJson, nullptr, true, true);
-    auto profiles = config.is_object() ? config["profiles"] : nlohmann::json();
-    auto profileName = "Profile " + std::to_string(profileIdx + 1);
-
-    if (!profiles.is_array())
-      throw std::runtime_error("The config has no \"profiles\" array");
-    if (profileIdx < 0 || profileIdx >= (int)profiles.size())
-      throw std::runtime_error(profileName + " not found");
-    auto profile = profiles[profileIdx];
-    if (!profile.is_object())
-      throw std::runtime_error(profileName + " isn't an object");
 
     // { "keyName": [scanCode, vkCode?] }
     for (auto& [key, value] : symbols.items())
@@ -263,6 +254,8 @@ class Runtime {
   }
 
   void postKeyEvent(const KeyRemapper::KeyEvent& keyEvent) {
+    if (keyEvent.name == "text") return postText(keyEvent.text);
+
     // Keys without a symbol or a Mac key have no vkCode
     auto it = vkCodes.find(keyEvent.code);
     if (it == vkCodes.end()) return;
@@ -353,6 +346,20 @@ class Runtime {
     postEvent(event);
     CFRelease(eventSource);
     CFRelease(event);
+  }
+
+  void postText(const std::string& text) {
+    auto string = [NSString stringWithUTF8String:text.c_str()];
+    std::vector<UniChar> chars(string.length);
+    [string getCharacters:chars.data() range:NSMakeRange(0, chars.size())];
+
+    for (bool isKeyDown : {true, false}) {
+      auto event = CGEventCreateKeyboardEvent(NULL, 0, isKeyDown);
+      CGEventKeyboardSetUnicodeString(event, chars.size(), chars.data());
+      CGEventSetFlags(event, (CGEventFlags)0);
+      postEvent(event);
+      CFRelease(event);
+    }
   }
 
   void postMediaKey(ushort vkCode) {
