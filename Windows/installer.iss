@@ -47,11 +47,15 @@ const
   MICE = '{4d36e96f-e325-11ce-bfc1-08002be10318}';
   APP_KEY = 'SOFTWARE\KeyRemapper';
   RUN_KEY = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  RUN_STATE_KEY = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
   TASK = 'KeyRemapper device links';
   WM_CLOSE = $10;
+  // The second one is the same for all the users
+  MUTEXES = 'KeyRemapper,Global\KeyRemapper';
+  STILL_RUNNING = 'KeyRemapper is still running, maybe for another user of this PC. Quit it from its icon next to the clock and try again.';
 
 var
-  FirstInstall, RemovedDriver: Boolean;
+  FirstInstall, AddedDriver, Installed, RemovedDriver: Boolean;
 
 function IsFirstInstall: Boolean;
 begin
@@ -98,6 +102,18 @@ begin
     '/c sc query keyboard | find "RUNNING" && sc query mouse | find "RUNNING"');
 end;
 
+// Uninstalling the driver leaves its files to be deleted by the next restart.
+// Installing it before that would leave Windows without them
+function IsDriverBeingRemoved: Boolean;
+var
+  Operations: String;
+begin
+  Result := RegQueryMultiStringValue(HKLM, 'SYSTEM\CurrentControlSet\Control\Session Manager',
+    'PendingFileRenameOperations', Operations);
+  Operations := Lowercase(Operations);
+  Result := Result and ((Pos('\drivers\keyboard.sys', Operations) > 0) or (Pos('\drivers\mouse.sys', Operations) > 0));
+end;
+
 // Its window only exists for the tray icon
 function CloseApp: Boolean;
 var
@@ -108,9 +124,9 @@ begin
   if Window <> 0 then
     PostMessage(Window, WM_CLOSE, 0, 0);
   for I := 1 to 50 do
-    if CheckForMutexes('KeyRemapper') then
+    if CheckForMutexes(MUTEXES) then
       Sleep(100);
-  Result := not CheckForMutexes('KeyRemapper');
+  Result := not CheckForMutexes(MUTEXES);
 end;
 
 // A blocked driver leaves the PC without keyboard and mouse
@@ -130,7 +146,7 @@ function InitializeSetup: Boolean;
 var
   Blocker: String;
 begin
-  FirstInstall := not RegKeyExists(HKLM, APP_KEY);
+  FirstInstall := not RegValueExists(HKLM, APP_KEY, 'Version');
   Blocker := '';
   if not IsDriverRunning then
     Blocker := GetBlocker;
@@ -143,22 +159,36 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+  if IsDriverBeingRemoved then begin
+    NeedsRestart := True;
+    Result := 'Windows has to restart to finish removing the keyboard driver. Run this installer again after that.';
+    exit;
+  end;
   if not CloseApp then begin
-    Result := 'KeyRemapper is still running. Quit it from its icon next to the clock and try again.';
+    Result := STILL_RUNNING;
     exit;
   end;
   if IsDriverInstalled then
     exit;
 
   ExtractTemporaryFile('install-interception.exe');
+  AddedDriver := True;
   RunHidden(ExpandConstant('{tmp}\install-interception.exe'), '/install');
   if IsDriverInstalled then
     RegWriteDWordValue(HKLM, APP_KEY, 'InstalledDriver', 1)
-  else begin
-    // Windows can't use the keyboard when a filter is missing its driver
-    RunHidden(ExpandConstant('{tmp}\install-interception.exe'), '/uninstall');
+  else
     Result := 'The Interception driver could not be installed.';
-  end;
+end;
+
+// Windows can't use the keyboard when a filter is missing its driver, and
+// without the app there would be no way to uninstall it
+procedure DeinitializeSetup;
+begin
+  if not AddedDriver or Installed then
+    exit;
+  RunHidden(ExpandConstant('{tmp}\install-interception.exe'), '/uninstall');
+  RegDeleteValue(HKLM, APP_KEY, 'InstalledDriver');
+  RegDeleteKeyIfEmpty(HKLM, APP_KEY);
 end;
 
 function NeedRestart: Boolean;
@@ -184,6 +214,7 @@ begin
   if CurStep <> ssPostInstall then
     exit;
 
+  Installed := True;
   RegWriteStringValue(HKLM, APP_KEY, 'Version', '{#Version}');
   Xml := ExpandConstant('{tmp}\task.xml');
   if SaveStringToFile(Xml, GetTaskXml, False)
@@ -196,9 +227,9 @@ end;
 
 function ShouldRemoveDriver: Boolean;
 var
-  Installed: Cardinal;
+  Value: Cardinal;
 begin
-  Result := RegQueryDWordValue(HKLM, APP_KEY, 'InstalledDriver', Installed) and (Installed = 1);
+  Result := RegQueryDWordValue(HKLM, APP_KEY, 'InstalledDriver', Value) and (Value = 1);
   if not Result and HasDriverFilters then
     Result := SuppressibleMsgBox('The Interception driver was already in this PC before KeyRemapper. Other apps may use it.'
       + #13#10#13#10 + 'Remove it too?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
@@ -211,8 +242,10 @@ var
 begin
   // This runs as administrator, which can be another user
   if RegGetSubkeyNames(HKU, '', Users) then
-    for I := 0 to GetArrayLength(Users) - 1 do
+    for I := 0 to GetArrayLength(Users) - 1 do begin
       RegDeleteValue(HKU, Users[I] + '\' + RUN_KEY, 'KeyRemapper');
+      RegDeleteValue(HKU, Users[I] + '\' + RUN_STATE_KEY, 'KeyRemapper');
+    end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -221,7 +254,7 @@ begin
     exit;
 
   if not CloseApp then begin
-    SuppressibleMsgBox('KeyRemapper is still running. Quit it from its icon next to the clock and try again.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(STILL_RUNNING, mbError, MB_OK, IDOK);
     Abort;
   end;
 
