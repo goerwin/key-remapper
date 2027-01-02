@@ -16,7 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: Windows/build.ps1 test
-      - run: Windows/build.ps1 installer -Version ($env:TAG ? $env:TAG.TrimStart('v') : '0.0.0')
+      - run: |
+          Windows/build.ps1 installer -Version ($env:TAG ? $env:TAG.TrimStart('v') : '0.0.0')
         env:
           TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
       - uses: actions/upload-artifact@v7
