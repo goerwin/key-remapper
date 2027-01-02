@@ -245,7 +245,7 @@ class App {
     // Gray whenever it isn't remapping (paused, errors)
     icon.hIcon = (HICON)LoadImageW(
         GetModuleHandleW(NULL),
-        MAKEINTRESOURCEW(isRemapping ? IDI_APP : IDI_APP_PAUSED), IMAGE_ICON,
+        MAKEINTRESOURCEW(isRemapping ? IDI_TRAY : IDI_TRAY_PAUSED), IMAGE_ICON,
         GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
         LR_SHARED);
     wcscpy_s(icon.szTip, isRemapping ? L"KeyRemapper" : L"KeyRemapper (paused)");

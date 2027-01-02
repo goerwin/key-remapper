@@ -4,7 +4,8 @@
 #include "version.h"
 
 IDI_APP ICON "app.ico"
-IDI_APP_PAUSED ICON "app-paused.ico"
+IDI_TRAY ICON "tray.ico"
+IDI_TRAY_PAUSED ICON "tray-paused.ico"
 IDR_SYMBOLS RCDATA "symbols.json"
 IDR_CONFIG RCDATA "../KeyRemapper/Resources/config.json"
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"

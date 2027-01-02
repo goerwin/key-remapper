@@ -3,7 +3,7 @@
 #   build.ps1 app [-Version 1.2.3]       KeyRemapper.exe
 #   build.ps1 installer [-Version 1.2.3] the app and its installer, in dist
 #   build.ps1 test-config <config.json>  tests of each profile
-#   build.ps1 icons                      app.ico from the icons of the Mac app
+#   build.ps1 icons                      the .ico files from the icon of the Mac app
 # It needs the C++ Build Tools, and Inno Setup for the installer:
 #   winget install Microsoft.VisualStudio.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 #   winget install JRSoftware.InnoSetup
@@ -88,52 +88,74 @@ function Build-Installer {
   Invoke-Checked $iscc.FullName '/Qp', "/DVersion=$Version", "$root\Windows\installer.iss"
 }
 
-# An .ico is a header and the PNGs, without the margin that icons have on the Mac.
-# The gray one is for when it isn't remapping
+# Cuts $margin pixels from each side and rounds the corners again
+function Get-Cropped([Drawing.Image]$image, [int]$margin, [int]$radius) {
+  $side = $image.Width - 2 * $margin
+  $cropped = New-Object Drawing.Bitmap $side, $side
+  $graphics = [Drawing.Graphics]::FromImage($cropped)
+  if ($radius) {
+    $corners = New-Object Drawing.Drawing2D.GraphicsPath
+    $far = $side - 2 * $radius
+    $corners.AddArc(0, 0, 2 * $radius, 2 * $radius, 180, 90)
+    $corners.AddArc($far, 0, 2 * $radius, 2 * $radius, 270, 90)
+    $corners.AddArc($far, $far, 2 * $radius, 2 * $radius, 0, 90)
+    $corners.AddArc(0, $far, 2 * $radius, 2 * $radius, 90, 90)
+    $graphics.SetClip($corners)
+  }
+  $area = New-Object Drawing.Rectangle 0, 0, $side, $side
+  $graphics.DrawImage($image, $area, $margin, $margin, $side, $side, 'Pixel')
+  $graphics.Dispose()
+  $cropped
+}
+
+# An .ico is a header and the PNGs
+function Write-Icon([Drawing.Image]$image, [string]$name, [bool]$isGray) {
+  $sizes = 16, 20, 24, 32, 40, 48, 64, 256
+  $attributes = New-Object Drawing.Imaging.ImageAttributes
+  if ($isGray) {
+    $matrix = New-Object Drawing.Imaging.ColorMatrix
+    foreach ($i in 0..2) { $matrix[0, $i] = 0.3; $matrix[1, $i] = 0.59; $matrix[2, $i] = 0.11 }
+    $matrix[3, 3] = 0.6
+    $attributes.SetColorMatrix($matrix)
+  }
+
+  $pngs = foreach ($size in $sizes) {
+    $bitmap = New-Object Drawing.Bitmap $size, $size
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    $graphics.InterpolationMode = 'HighQualityBicubic'
+    $graphics.PixelOffsetMode = 'HighQuality'
+    $area = New-Object Drawing.Rectangle 0, 0, $size, $size
+    $graphics.DrawImage($image, $area, 0, 0, $image.Width, $image.Height, 'Pixel', $attributes)
+    $stream = New-Object IO.MemoryStream
+    $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+    , $stream.ToArray()
+  }
+
+  $writer = New-Object IO.BinaryWriter ([IO.File]::Create("$root\Windows\$name"))
+  foreach ($value in 0, 1, $sizes.Count) { $writer.Write([uint16]$value) }
+  $offset = 6 + 16 * $sizes.Count
+  for ($i = 0; $i -lt $sizes.Count; $i++) {
+    $side = [byte]($sizes[$i] % 256) # 0 is 256
+    $writer.Write([byte[]]($side, $side, 0, 0))
+    $writer.Write([uint16]1)
+    $writer.Write([uint16]32)
+    $writer.Write([uint32]$pngs[$i].Length)
+    $writer.Write([uint32]$offset)
+    $offset += $pngs[$i].Length
+  }
+  foreach ($png in $pngs) { $writer.Write([byte[]]$png) }
+  $writer.Close()
+}
+
 function Build-Icons {
   Add-Type -AssemblyName System.Drawing
-  $iconset = "$root\KeyRemapper\Assets.xcassets\AppIcon.appiconset"
-  $sizes = 16, 20, 24, 32, 48, 64, 256
-  $margin = 50
-
-  foreach ($isGray in $false, $true) {
-    $source = [Drawing.Image]::FromFile("$iconset\icon_512x512.png")
-    $attributes = New-Object Drawing.Imaging.ImageAttributes
-    if ($isGray) {
-      $matrix = New-Object Drawing.Imaging.ColorMatrix
-      foreach ($i in 0..2) { $matrix[0, $i] = 0.3; $matrix[1, $i] = 0.59; $matrix[2, $i] = 0.11 }
-      $matrix[3, 3] = 0.6
-      $attributes.SetColorMatrix($matrix)
-    }
-
-    $pngs = foreach ($size in $sizes) {
-      $bitmap = New-Object Drawing.Bitmap $size, $size
-      $graphics = [Drawing.Graphics]::FromImage($bitmap)
-      $graphics.InterpolationMode = 'HighQualityBicubic'
-      $graphics.PixelOffsetMode = 'HighQuality'
-      $area = New-Object Drawing.Rectangle 0, 0, $size, $size
-      $graphics.DrawImage($source, $area, $margin, $margin, $source.Width - 2 * $margin, $source.Height - 2 * $margin, 'Pixel', $attributes)
-      $stream = New-Object IO.MemoryStream
-      $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
-      , $stream.ToArray()
-    }
-
-    $name = if ($isGray) { 'app-paused.ico' } else { 'app.ico' }
-    $writer = New-Object IO.BinaryWriter ([IO.File]::Create("$root\Windows\$name"))
-    foreach ($value in 0, 1, $sizes.Count) { $writer.Write([uint16]$value) }
-    $offset = 6 + 16 * $sizes.Count
-    for ($i = 0; $i -lt $sizes.Count; $i++) {
-      $side = [byte]($sizes[$i] % 256) # 0 is 256
-      $writer.Write([byte[]]($side, $side, 0, 0))
-      $writer.Write([uint16]1)
-      $writer.Write([uint16]32)
-      $writer.Write([uint32]$pngs[$i].Length)
-      $writer.Write([uint32]$offset)
-      $offset += $pngs[$i].Length
-    }
-    foreach ($png in $pngs) { $writer.Write([byte[]]$png) }
-    $writer.Close()
-  }
+  $source = [Drawing.Image]::FromFile("$root\KeyRemapper\Assets.xcassets\AppIcon.appiconset\icon_512x512.png")
+  # Icons have a margin on the Mac, but not on Windows
+  Write-Icon (Get-Cropped $source 50 0) 'app.ico'
+  # Closer to the key, or it looks too small. Gray when it isn't remapping
+  $tray = Get-Cropped $source 110 29
+  Write-Icon $tray 'tray.ico'
+  Write-Icon $tray 'tray-paused.ico' $true
 }
 
 switch ($Command) {
