@@ -77,7 +77,8 @@ class Runtime {
 
     keyRemapper->setKeyboard(keyboard, "");
     holdTime = NEVER;
-    menuKey = isKeyDown && isMenuKey(lastKey) ? lastKey : 0;
+    isSendingUp = !isKeyDown;
+    menuKey = (isKeyDown || isLastKeyRestored) && isMenuKey(lastKey) ? lastKey : 0;
 
     sendKeyEvents(keyRemapper->applyKeys({{"", code, isKeyDown}}));
 
@@ -144,6 +145,9 @@ class Runtime {
   double repeatTime = NEVER;
   KeyRemapper::KeyEvent repeatKey;
   ushort lastKey = 0;  // the last one sent, 0 if it was released
+  // Pressed by the release of another key, which doesn't count as pressing it
+  bool isLastKeyRestored = false;
+  bool isSendingUp = false;
   ushort menuKey = 0;
 
   double nextTimer() {
@@ -161,6 +165,15 @@ class Runtime {
     for (auto name : {"AltL", "AltR", "WinL", "WinR"})
       if (codes[name] == code) return true;
     return false;
+  }
+
+  // With any other key. A Ctrl that's held only repeats, it can't be released
+  void avoidMenu() {
+    for (auto name : {"CtrlL", "CtrlR"})
+      if (std::count(sentKeys.begin(), sentKeys.end(), codes[name]))
+        return sendKey(codes[name], true);
+    sendKey(codes["CtrlL"], true);
+    sendKey(codes["CtrlL"], false);
   }
 
   static bool isRepeating(const std::string& name) {
@@ -195,11 +208,8 @@ class Runtime {
     auto code = keyEvent.code;
 
     if (!keyEvent.isKeyDown) {
-      // A rule released it while it's held, that shouldn't open its menu
-      if (menuKey && code == menuKey) {
-        sendKey(codes["CtrlL"], true);
-        sendKey(codes["CtrlL"], false);
-      }
+      // The user didn't press it alone, so it shouldn't open its menu
+      if (menuKey && code == menuKey) avoidMenu();
       menuKey = 0;
       if (repeatKey.code == code) repeatTime = NEVER;
       sentKeys.erase(std::remove(sentKeys.begin(), sentKeys.end(), code),
@@ -209,6 +219,7 @@ class Runtime {
 
     menuKey = 0;
     lastKey = code;
+    isLastKeyRestored = isSendingUp;
     sentKeys.erase(std::remove(sentKeys.begin(), sentKeys.end(), code),
                    sentKeys.end());
     sentKeys.push_back(code);

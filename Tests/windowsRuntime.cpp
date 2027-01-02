@@ -67,6 +67,7 @@ int main(int argc, const char* argv[]) {
     ],
     "rules": [
       { "from": ["H"], "modifiers": ["AltL"], "to": "LeftArrow" },
+      { "from": ["Y"], "modifiers": ["AltL"], "optional": ["any"], "to": "RightArrow" },
       { "from": ["D"], "to": "Tab delay:60 Tab" },
       { "from": ["T"], "to": "text:á" },
       { "from": ["I"], "tap": "J", "hold": "K" },
@@ -132,7 +133,23 @@ int main(int argc, const char* argv[]) {
   press(runtime, "AltL", false);
   expect("a rule that releases Alt doesn't open its menu",
          "AltL:down CtrlL:down CtrlL:up AltL:up LeftArrow:down LeftArrow:up "
-         "AltL:down AltL:up");
+         "AltL:down CtrlL:down CtrlL:up AltL:up");
+  press(runtime, "AltL", true);
+  tap(runtime, "H");
+  tap(runtime, "X");
+  press(runtime, "AltL", false);
+  expect("a key after the rule already avoids the menu",
+         "AltL:down CtrlL:down CtrlL:up AltL:up LeftArrow:down LeftArrow:up "
+         "AltL:down X:down X:up AltL:up");
+  press(runtime, "CtrlL", true);
+  press(runtime, "AltL", true);
+  tap(runtime, "Y");
+  tap(runtime, "X");
+  press(runtime, "AltL", false);
+  press(runtime, "CtrlL", false);
+  expect("avoiding the menu keeps a held Ctrl",
+         "CtrlL:down AltL:down CtrlL:down AltL:up RightArrow:down "
+         "RightArrow:up AltL:down X:down X:up AltL:up CtrlL:up");
   press(runtime, "AltL", true);
   tap(runtime, "X");
   tap(runtime, "H");

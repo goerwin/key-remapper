@@ -1,5 +1,5 @@
 # Builds and tests the Windows app. Everything goes to build\windows
-#   build.ps1 test                       engine and runtime tests
+#   build.ps1 test                       engine, runtime and keyboards tests
 #   build.ps1 app [-Version 1.2.3]       KeyRemapper.exe
 #   build.ps1 installer [-Version 1.2.3] the app and its installer, in dist
 #   build.ps1 test-config <config.json>  tests of each profile
@@ -50,7 +50,11 @@ function Build-Cpp([string]$source, [string]$exe, [string[]]$extra = @()) {
 function Invoke-Tests {
   Import-BuildTools
   # The engine tests find their files next to them
-  $builds = @{ 'index.cpp' = "$root\Tests\output.exe"; 'windowsRuntime.cpp' = "$out\runtime-tests.exe" }
+  $builds = [ordered]@{
+    'index.cpp' = "$root\Tests\output.exe"
+    'windowsRuntime.cpp' = "$out\runtime-tests.exe"
+    'windowsKeyboards.cpp' = "$out\keyboards-tests.exe"
+  }
   $processes = foreach ($source in $builds.Keys) {
     $arguments = $clArguments + "/Fo`"$out\\`"", "/Fe`"$($builds[$source])`"", "`"$root\Tests\$source`""
     $process = Start-Process cl $arguments -NoNewWindow -PassThru
@@ -61,6 +65,7 @@ function Invoke-Tests {
   if ($processes | Where-Object ExitCode) { throw "The tests don't compile" }
   Invoke-Checked "$root\Tests\output.exe"
   Invoke-Checked "$out\runtime-tests.exe" "$root\Windows\symbols.json"
+  Invoke-Checked "$out\keyboards-tests.exe" "$root\Windows\symbols.json"
 }
 
 function Build-App {

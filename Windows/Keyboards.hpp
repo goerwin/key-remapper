@@ -4,6 +4,8 @@
 
 #include <atomic>
 #include <functional>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <regex>
 #include <set>
@@ -30,33 +32,27 @@ class Keyboards {
 
   ~Keyboards() { stop(); }
 
-  // config and symbols are JSON, with the config imports already resolved. It
-  // stays stopped when it throws
+  // config and symbols are JSON, with the config imports already resolved. When
+  // it throws it stays as it was, stopped or with the rules it had
   void start(std::string config, std::string symbols, int profileIdx) {
+    auto newRuntime = createRuntime(config, symbols, profileIdx);
+    if (isRunning) {
+      std::lock_guard<std::mutex> lock(mutex);
+      nextRuntime = std::move(newRuntime);
+      return;
+    }
+
     stop();
-
-    runtime.now = now;
-    runtime.sendKey = [this](ushort code, bool isKeyDown) {
-      sendKey(code, isKeyDown);
-    };
-    runtime.sendText = sendText;
-    runtime.sendClick = [this](Runtime::Button button, bool isDown) {
-      sendClick(button, isDown);
-    };
-    runtime.changeBrightness = onBrightness;
-    readRepeatSettings();
-    runtime.load(config, symbols, profileIdx);
-    runtime.setLogCb([this](std::string log) {
-      if (isLogging) onLog(log);
-    });
-
     context = interception_create_context();
     if (!context)
       throw std::runtime_error(
           "The Interception driver isn't running. Restart Windows if you just "
           "installed KeyRemapper, or install it again.");
 
+    runtime = std::move(newRuntime);
+    nextRuntime = nullptr;
     isRunning = true;
+    isDone = false;
     thread = std::thread([this] { run(); });
     watchdog = std::thread([this] { watch(); });
   }
@@ -67,26 +63,30 @@ class Keyboards {
     if (watchdog.joinable()) watchdog.join();
   }
 
-  void setAppName(std::string name) {
-    std::lock_guard<std::mutex> lock(appNameMutex);
-    appName = name;
-  }
+  bool isStarted() { return isRunning; }
 
  private:
   typedef unsigned short ushort;
   // Codes of the driver
-  static constexpr ushort ESC = 1, CTRL_L = 29, SPACE = 57;
+  static constexpr ushort ESC = 1, CTRL_L = 29, SPACE = 57, NUM_LOCK = 69;
   static constexpr ushort EXTENDED = 256;  // as in symbols.json
 
-  Runtime runtime;
+  std::unique_ptr<Runtime> runtime;
   InterceptionContext context = NULL;
   std::atomic<bool> isRunning = false;
+  std::atomic<bool> isDone = true;  // the keyboards thread
   std::atomic<unsigned> heartbeat = 0;
   std::thread thread, watchdog;
   InterceptionDevice keyboard = 0;  // the last one used
-  std::set<ushort> emergencyKeys;   // the held ones
-  std::mutex appNameMutex;
+  std::map<ushort, InterceptionDevice> heldKeys;  // the ones of the runtime
+  std::set<ushort> emergencyKeys;                 // the held ones
+  // Windows had them down before starting, so it also needs their release
+  std::set<ushort> oldKeys;
+  bool isPause = false;
+  DWORD appPid = 0;
   std::string appName;
+  std::mutex mutex;  // of nextRuntime, which both threads use
+  std::unique_ptr<Runtime> nextRuntime;
 
   static double now() {
     LARGE_INTEGER frequency, counter;
@@ -95,8 +95,28 @@ class Keyboards {
     return counter.QuadPart * 1000.0 / frequency.QuadPart;
   }
 
+  std::unique_ptr<Runtime> createRuntime(std::string config,
+                                         std::string symbols, int profileIdx) {
+    auto result = std::make_unique<Runtime>();
+    result->now = now;
+    result->sendKey = [this](ushort code, bool isKeyDown) {
+      sendKey(code, isKeyDown);
+    };
+    result->sendText = sendText;
+    result->sendClick = [this](Runtime::Button button, bool isDown) {
+      sendClick(button, isDown);
+    };
+    result->changeBrightness = onBrightness;
+    readRepeatSettings(*result);
+    result->load(config, symbols, profileIdx);
+    result->setLogCb([this](std::string log) {
+      if (isLogging) onLog(log);
+    });
+    return result;
+  }
+
   // The ones in the keyboard settings of Windows
-  void readRepeatSettings() {
+  static void readRepeatSettings(Runtime& runtime) {
     int delay;    // 0 to 3, 250ms to 1s
     DWORD speed;  // 0 to 31, 2.5 to 30 per second
     if (SystemParametersInfoW(SPI_GETKEYBOARDDELAY, 0, &delay, 0))
@@ -111,15 +131,19 @@ class Keyboards {
     bool isEmergency = false;
 
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    heldKeys.clear();
     emergencyKeys.clear();
+    isPause = false;
     interception_set_filter(context, interception_is_keyboard,
                             INTERCEPTION_FILTER_KEY_ALL);
+    readOldKeys();
 
     try {
       while (isRunning && !isEmergency) {
         heartbeat++;
+        useNextRuntime();
         const int maxWait = 100;  // to notice stop
-        auto timer = runtime.msUntilTimer();
+        auto timer = runtime->msUntilTimer();
         auto start = now();
         auto device = interception_wait_with_timeout(
             context, timer < 0 ? maxWait : (std::min)(timer, maxWait));
@@ -133,10 +157,8 @@ class Keyboards {
         else if (timer != 0 && now() - start < 1)
           Sleep(1);
 
-        // The key ups of a keyboard unplugged with held keys never come
-        if (runtime.isHoldingKeys() && getHardwareId(keyboard).empty())
-          runtime.release();
-        runtime.tick();
+        releaseUnpluggedKeys();
+        runtime->tick();
       }
     } catch (const std::exception& err) {
       error = err.what();
@@ -144,9 +166,10 @@ class Keyboards {
       error = "Unknown error";
     }
 
-    runtime.release();
+    runtime->release();
     interception_destroy_context(context);
     isRunning = false;
+    isDone = true;
 
     if (isEmergency) onEmergencyQuit();
     if (!error.empty()) onError(error);
@@ -156,12 +179,50 @@ class Keyboards {
   // It counts its own turns because the whole process is paused during sleep
   void watch() {
     unsigned lastHeartbeat = heartbeat;
-    for (int turns = 0; isRunning && turns < 30; turns++) {
+    for (int turns = 0; !isDone && turns < 30; turns++) {
       Sleep(100);
       if (heartbeat != lastHeartbeat) turns = 0;
       lastHeartbeat = heartbeat;
     }
-    if (isRunning) TerminateProcess(GetCurrentProcess(), 1);
+    if (!isDone) TerminateProcess(GetCurrentProcess(), 1);
+  }
+
+  // The held keys belong to the rules that got them, so it waits for their
+  // release
+  void useNextRuntime() {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!nextRuntime || runtime->isHoldingKeys()) return;
+    runtime->release();
+    runtime = std::move(nextRuntime);
+  }
+
+  void readOldKeys() {
+    oldKeys.clear();
+    for (ushort code = 1; code < 2 * EXTENDED; code++) {
+      auto vkCode = MapVirtualKeyW(
+          code % EXTENDED + (code >= EXTENDED ? 0xE000 : 0),
+          MAPVK_VSC_TO_VK_EX);
+      if (vkCode && GetAsyncKeyState(vkCode) & 0x8000) oldKeys.insert(code);
+    }
+  }
+
+  // The key ups of a keyboard unplugged with held keys never come
+  void releaseUnpluggedKeys() {
+    std::set<InterceptionDevice> devices;
+    for (auto& [_, device] : heldKeys) devices.insert(device);
+    for (auto device : devices) {
+      if (!getHardwareId(device).empty()) continue;
+      for (auto it = heldKeys.begin(); it != heldKeys.end();) {
+        auto [code, keyDevice] = *it;
+        if (keyDevice != device) {
+          it++;
+          continue;
+        }
+        it = heldKeys.erase(it);
+        emergencyKeys.erase(code);
+        runtime->handleKey(code, false, "");
+      }
+    }
   }
 
   // True when the keys to quit are held: left Ctrl + Space + Esc
@@ -179,22 +240,52 @@ class Keyboards {
       if (emergencyKeys.size() == 3) return true;
     }
 
+    // Pause is Ctrl with its own flag and then NumLock
+    bool isPauseEnd = isPause && code == NUM_LOCK;
+    isPause = stroke.state & INTERCEPTION_KEY_E1;
+    bool isOldKey = oldKeys.count(code);
+    if (!isKeyDown) oldKeys.erase(code);
+    if (isPauseEnd || isOldKey) {
+      interception_send(context, device, (InterceptionStroke*)&stroke, 1);
+      return false;
+    }
+
     // Keyboards wrap some keys in these fake shifts
     if (code == 42 + EXTENDED || code == 54 + EXTENDED) return false;
     // PrtScr sends another code with Alt
     if (code == 84) code = 55 + EXTENDED;
 
-    {
-      std::lock_guard<std::mutex> lock(appNameMutex);
-      runtime.setAppName(appName);
-    }
+    runtime->setAppName(getAppName());
 
     // Other flags are for keys without a name (eg. Pause)
     bool isPlain =
         !(stroke.state & ~(INTERCEPTION_KEY_UP | INTERCEPTION_KEY_E0));
-    if (!isPlain || !runtime.handleKey(code, isKeyDown, getId(device)))
+    if (!isPlain || !runtime->handleKey(code, isKeyDown, getId(device)))
       interception_send(context, device, (InterceptionStroke*)&stroke, 1);
+    else if (isKeyDown)
+      heldKeys.emplace(code, device);
+    else
+      heldKeys.erase(code);
     return false;
+  }
+
+  // The one with the focus. Windows has events for its changes, but after
+  // Alt + Tab the last one is for the app switcher (explorer.exe)
+  std::string getAppName() {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (pid == appPid) return appName;
+
+    appPid = pid;
+    wchar_t path[1024] = {};
+    DWORD size = 1024;
+    auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (process) {
+      QueryFullProcessImageNameW(process, 0, path, &size);
+      CloseHandle(process);
+    }
+    std::wstring name = path;
+    return appName = toUtf8(name.substr(name.find_last_of(L'\\') + 1));
   }
 
   // Empty when there's nothing connected there
@@ -216,6 +307,21 @@ class Keyboards {
   }
 
   void sendKey(ushort code, bool isKeyDown) {
+    // The driver drops what's sent to an unplugged keyboard
+    for (int i = 0; i < INTERCEPTION_MAX_KEYBOARD; i++)
+      if (getHardwareId(keyboard).empty()) keyboard = INTERCEPTION_KEYBOARD(i);
+
+    if (getHardwareId(keyboard).empty()) {
+      INPUT input = {};
+      input.type = INPUT_KEYBOARD;
+      input.ki.wScan = code % EXTENDED;
+      input.ki.dwFlags = KEYEVENTF_SCANCODE |
+                         (isKeyDown ? 0 : KEYEVENTF_KEYUP) |
+                         (code >= EXTENDED ? KEYEVENTF_EXTENDEDKEY : 0);
+      SendInput(1, &input, sizeof(INPUT));
+      return;
+    }
+
     InterceptionKeyStroke stroke = {};
     stroke.code = code % EXTENDED;
     stroke.state = (isKeyDown ? INTERCEPTION_KEY_DOWN : INTERCEPTION_KEY_UP) |
